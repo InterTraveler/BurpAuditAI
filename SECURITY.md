@@ -55,12 +55,12 @@ without good reason:
 
 | Mitigation | Where |
 | :--- | :--- |
-| `Authorization` / `Cookie` / `Set-Cookie` header redaction before sending to LLM | `com.auditai.burp.util.TextUtil#redactHeaderValue` |
-| Binary body truncation above 256 KiB (body replaced with size-only placeholder) | `com.auditai.burp.util.TrafficCompactor` |
+| `Authorization` / `Cookie` / `Set-Cookie` header redaction before sending to LLM | `com.intertraveler.burpauditai.util` |
+| Binary body truncation above 256 KiB (body replaced with size-only placeholder) | `com.intertraveler.burpauditai.util` |
 | Text body truncation above 1 MiB | `TrafficCompactor` |
 | Per-string JSON field cap of 64 KiB | `TrafficCompactor` |
 | `montoya-api` excluded from the fat JAR (avoids classpath conflicts and accidental API shadowing) | `pom.xml` (`maven-shade-plugin`) |
-| API key stored XOR-obfuscated in Montoya `Preferences` (deters casual shoulder-surfing; **not** a cryptographic guarantee) | `com.auditai.burp.config.ApiKeyCipher` |
+| API key stored XOR-obfuscated in Montoya `Preferences` (deters casual shoulder-surfing; **not** a cryptographic guarantee) | `com.intertraveler.burpauditai.config` |
 
 ## Safe Usage Checklist
 
