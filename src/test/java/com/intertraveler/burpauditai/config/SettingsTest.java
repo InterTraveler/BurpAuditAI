@@ -20,10 +20,9 @@ final class SettingsTest {
     void constructorAppliesActiveConfig() {
         AiConfig deepseek = new AiConfig("DeepSeek", "https://api.deepseek.com", "", "deepseek-v4-flash", 60, 2048);
         AiConfig ollama = new AiConfig("Ollama", "http://localhost:11434/v1", "", "", 60, 2048);
-        Settings s = new Settings(List.of(deepseek, ollama), "DeepSeek", "my prompt");
+        Settings s = new Settings(List.of(deepseek, ollama), "DeepSeek");
 
         assertEquals("DeepSeek", s.activeName());
-        assertEquals("my prompt", s.customPrompt());
         // activeConfig 是独立副本（共享引用语义），不是 deepseek 本身；只校验字段值。
         assertEquals(deepseek.getName(), s.activeConfig().getName());
         assertEquals(deepseek.getBaseUrl(), s.activeConfig().getBaseUrl());
@@ -37,7 +36,7 @@ final class SettingsTest {
     void activeNameUnknownMeansNoActive() {
         AiConfig a = new AiConfig("A", "u1", "", "m1", 30, 1024);
         AiConfig b = new AiConfig("B", "u2", "", "m2", 30, 1024);
-        Settings s = new Settings(List.of(a, b), "non-existent", "");
+        Settings s = new Settings(List.of(a, b), "non-existent");
         assertNull(s.activeName());
         assertNull(s.activeConfig());
     }
@@ -45,7 +44,7 @@ final class SettingsTest {
     /** 列表为空是合法状态——首次安装 + 用户清空 都属于此情形。 */
     @Test
     void emptyListIsAllowed() {
-        Settings s = new Settings(new ArrayList<>(), null, "");
+        Settings s = new Settings(new ArrayList<>(), null);
         assertTrue(s.configs().isEmpty());
         assertNull(s.activeName());
         assertNull(s.activeConfig());
@@ -60,7 +59,7 @@ final class SettingsTest {
     void switchToReplacesActiveConfigReference() {
         AiConfig a = new AiConfig("A", "u1", "k1", "m1", 30, 1024);
         AiConfig b = new AiConfig("B", "u2", "k2", "m2", 60, 2048);
-        Settings s = new Settings(List.of(a, b), "A", "");
+        Settings s = new Settings(List.of(a, b), "A");
 
         AiConfig beforeSwitch = s.activeConfig();
         s.switchTo("B");
@@ -107,7 +106,7 @@ final class SettingsTest {
         AiConfig a = new AiConfig("A", "u1", "", "m1", 30, 1024);
         AiConfig b = new AiConfig("B", "u2", "", "m2", 30, 1024);
         AiConfig c = new AiConfig("C", "u3", "", "m3", 30, 1024);
-        Settings s = new Settings(new ArrayList<>(List.of(a, b, c)), "B", "");
+        Settings s = new Settings(new ArrayList<>(List.of(a, b, c)), "B");
 
         boolean removed = s.removeActive();
         assertTrue(removed);
@@ -122,20 +121,12 @@ final class SettingsTest {
     void removeActiveAllowsLastItem() {
         Settings s = new Settings(
                 new ArrayList<>(List.of(new AiConfig("only", "u", "k", "m", 30, 1024))),
-                "only", "");
+                "only");
         boolean removed = s.removeActive();
         assertTrue(removed);
         assertTrue(s.configs().isEmpty());
         assertNull(s.activeName());
         assertNull(s.activeConfig());
-    }
-
-    /** setCustomPrompt：null 应被规范化为空串。 */
-    @Test
-    void setCustomPromptNullNormalizesToEmpty() {
-        Settings s = newSettings();
-        s.setCustomPrompt(null);
-        assertEquals("", s.customPrompt());
     }
 
     /** existingNames：UI 校验"重命名是否重名"时使用，应只含非空名称。 */
@@ -145,7 +136,7 @@ final class SettingsTest {
                 List.of(new AiConfig("A", "u", "", "m", 30, 1024),
                         new AiConfig("", "u", "", "m", 30, 1024),
                         new AiConfig("B", "u", "", "m", 30, 1024)),
-                "A", "");
+                "A");
         assertTrue(s.existingNames().contains("A"));
         assertTrue(s.existingNames().contains("B"));
         assertFalse(s.existingNames().contains(""));
@@ -166,7 +157,7 @@ final class SettingsTest {
     @Test
     void activeConfigIsStableIndependentReference() {
         AiConfig a = new AiConfig("A", "u", "", "m", 30, 1024);
-        Settings s = new Settings(new ArrayList<>(List.of(a)), "A", "");
+        Settings s = new Settings(new ArrayList<>(List.of(a)), "A");
         AiConfig ref = s.activeConfig();
         assertNotSame(a, ref);
         // 字段初始拷贝自 a
@@ -184,7 +175,7 @@ final class SettingsTest {
     void syncActiveEntryAlignsListAndActive() {
         AiConfig a = new AiConfig("A", "u1", "k1", "m1", 30, 1024);
         AiConfig b = new AiConfig("B", "u2", "k2", "m2", 60, 2048);
-        Settings s = new Settings(new ArrayList<>(List.of(a, b)), "A", "");
+        Settings s = new Settings(new ArrayList<>(List.of(a, b)), "A");
 
         s.switchTo("B");
         // 新契约：整体替换引用，而不是原地改 activeConfig 字段
@@ -207,7 +198,7 @@ final class SettingsTest {
     void renameActiveReplacesListEntry() {
         AiConfig a = new AiConfig("OldName", "u", "k", "m", 30, 1024);
         AiConfig b = new AiConfig("B", "u2", "k2", "m2", 60, 2048);
-        Settings s = new Settings(new ArrayList<>(List.of(a, b)), "OldName", "");
+        Settings s = new Settings(new ArrayList<>(List.of(a, b)), "OldName");
 
         // 新契约：整体替换引用（模拟 tryApplyFormToSettings 的 replaceActive 步骤）
         s.replaceActive(new AiConfig("OldName", "newUrl", "k", "m", 30, 1024));
@@ -233,7 +224,7 @@ final class SettingsTest {
     void replaceActiveThenRemoveOldNameClearsGhostEntry() {
         AiConfig a = new AiConfig("OldName", "u1", "k1", "m1", 30, 1024);
         AiConfig b = new AiConfig("B", "u2", "k2", "m2", 60, 2048);
-        Settings s = new Settings(new ArrayList<>(List.of(a, b)), "OldName", "");
+        Settings s = new Settings(new ArrayList<>(List.of(a, b)), "OldName");
 
         // 模拟 SettingsPanel.tryApplyFormToSettings：buildAiConfigFromForm(newName) → replaceActive
         s.replaceActive(new AiConfig("NewName", "u1", "k1", "m1", 30, 1024));
@@ -257,6 +248,6 @@ final class SettingsTest {
                 new ArrayList<>(List.of(
                         new AiConfig("A", "u1", "k1", "m1", 30, 1024),
                         new AiConfig("B", "u2", "k2", "m2", 60, 2048))),
-                "A", "");
+                "A");
     }
 }

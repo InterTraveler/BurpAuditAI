@@ -19,13 +19,11 @@ import java.util.function.Supplier;
 
 /**
  * 提示词构造器：把 Burp 报文（请求 / 请求 + 响应）转换为适合大模型分析的文本，
- * 并负责系统提示词的三级取值：用户自定义（设置界面）→ 资源文件 → 内置兜底。
+ * 并负责系统提示词的取值：资源文件 → 内置兜底。
  *
  * 设计要点：
- *   系统提示词优先取设置界面保存的自定义内容（Settings.customPrompt()），
- *       方便用户不重编译地反复调优分析指令；
- *   未自定义时，按当前界面语言从资源文件 {@code /prompts/analyze-traffic_zh.txt} /
- *       {@code /prompts/analyze-traffic_en.txt} 加载默认提示词；
+ *   系统提示词按当前界面语言从资源文件 {@code /prompts/analyze-traffic_zh.txt} /
+ *       {@code /prompts/analyze-traffic_en.txt} 加载；
  *   资源文件缺失时回退到对应语言的内置默认提示词，保证扩展始终可用；
  *   输出格式后缀同样按语言分文件（{@code output-format_zh/en.txt}、
  *       {@code skill-selection-format_zh/en.txt}），保证"用中文回答/用英文回答"、
@@ -363,8 +361,19 @@ public final class PromptBuilder {
                     explicitly mark anything you are not certain about.""";
 
     /**
+     * 内置系统提示词（中英成对）：资源文件 {@code /prompts/analyze-traffic_*.txt}
+     * 优先，缺失 / 读取失败时回退到上面的 DEFAULT_SYSTEM_PROMPT_* 兜底文案。
+     *
+     * 与输出格式后缀一致走 {@link #loadBothLanguages} 静态加载：类初始化时一次性
+     * 解析，避免每次构造提示词都去读 classpath 资源。
+     */
+    private static final String[] DEFAULT_SYSTEM_PROMPT = loadBothLanguages(
+            PROMPT_RESOURCE_ZH, PROMPT_RESOURCE_EN,
+            DEFAULT_SYSTEM_PROMPT_ZH, DEFAULT_SYSTEM_PROMPT_EN);
+
+    /**
      * 从 classpath 加载一段纯文本资源（UTF-8），读取失败 / 资源缺失返回 null。
-     * 统一入口：后缀常量与"恢复默认"共用，避免两套重复实现。
+     * 统一入口：系统提示词与各类输出格式后缀共用，避免两套重复实现。
      */
     private static String loadResource(String resourcePath) {
         try (InputStream in = PromptBuilder.class.getResourceAsStream(resourcePath)) {
@@ -407,14 +416,6 @@ public final class PromptBuilder {
     public enum Lang { ZH, EN }
 
     /**
-     * 自定义系统提示词提供方：每次构造系统提示词时实时读取，
-     * 保证用户改完提示词后下一次分析立即生效；用 Supplier
-     * 而不是直接传 {@code String}，是为了在多配置切换 / 提示词编辑场景下
-     * 始终读到最新值（{@code Settings} 对象本身不可见）。
-     */
-    private final Supplier<String> customPromptSupplier;
-
-    /**
      * 当前界面语言提供方：调用时实时取，保证用户在"设置"页切语言后下一次分析
      * 立即按新语言构造 prompt。{@code null} 时取枚举默认值 Lang.ZH（仅供
      * 单测 / 不关心语言切换的内部用法）。
@@ -422,23 +423,12 @@ public final class PromptBuilder {
     private final Supplier<Lang> languageSupplier;
 
     /**
-     * 完整构造器。
+     * 构造器。
      *
-     * @param customPromptSupplier 自定义系统提示词提供方；返回 {@code null} 或空白
-     *                             字符串时回退到内置默认。
-     * @param languageSupplier     当前界面语言提供方；{@code null} 时默认取 Lang.ZH。
+     * @param languageSupplier 当前界面语言提供方；{@code null} 时默认取 Lang.ZH。
      */
-    public PromptBuilder(Supplier<String> customPromptSupplier, Supplier<Lang> languageSupplier) {
-        this.customPromptSupplier = customPromptSupplier;
+    public PromptBuilder(Supplier<Lang> languageSupplier) {
         this.languageSupplier = languageSupplier != null ? languageSupplier : () -> Lang.ZH;
-    }
-
-    /**
-     * 单参便捷构造器：固定中文（Lang.ZH）。不关心语言切换的旧用法
-     * （含单测）保留此入口。
-     */
-    public PromptBuilder(Supplier<String> customPromptSupplier) {
-        this(customPromptSupplier, null);
     }
 
     /** 实时读取当前语言。 */
@@ -481,7 +471,7 @@ public final class PromptBuilder {
      * 完整必选列表（标题 + id/name/用途）即可，prompt 内容留到 phase 2 才生效。
      *
      * 拼装结构（自上而下）：
-     *   基础提示词（用户自定义 / 资源 / 兜底）；
+     *   基础提示词（资源文件 / 内置兜底）；
      *   【可选技能】目录：仅 candidates（普通启用，不含 pinned）——按入参顺序展示；
      *   【必选技能】目录：仅 pinnedSkills——按入参顺序展示，独立的标题避免与
      *       可选目录混淆；
@@ -775,35 +765,12 @@ sb.append(en ? "[Response]\n" : "[响应]\n")
     }
 
     /**
-     * 基础提示词（不含输出格式后缀）：自定义 → 资源文件 → 内置兜底。
+     * 基础提示词（不含输出格式后缀）：按当前界面语言取内置系统提示词。
+     *
+     * 取值在类初始化时一次性解析完毕（资源文件 → 内置兜底），这里只做语言索引。
      */
     private String buildBasePrompt() {
-        String custom = customPromptSupplier.get();
-        if (custom != null && !custom.isBlank()) {
-            return custom;
-        }
-        return buildDefaultSystemPrompt();
-    }
-
-    /**
-     * 构建默认系统提示词（忽略用户自定义），按当前界面语言选资源 / 兜底。
-     * 供设置界面"恢复默认"按钮 + 切语言时刷新 prompt 框使用。
-     */
-    public String buildDefaultSystemPrompt() {
-        return buildDefaultSystemPrompt(currentLang());
-    }
-
-    /**
-     * 按指定语言构建默认系统提示词。先尝试对应语言资源文件 → 旧版单文件 →
-     * 语言感知内置兜底。供 buildDefaultSystemPrompt() 和外部测试使用。
-     */
-    public String buildDefaultSystemPrompt(Lang lang) {
-        String primary = (lang == Lang.EN) ? PROMPT_RESOURCE_EN : PROMPT_RESOURCE_ZH;
-        String fromResource = loadResource(primary);
-        if (fromResource != null) {
-            return fromResource;
-        }
-        return (lang == Lang.EN) ? DEFAULT_SYSTEM_PROMPT_EN : DEFAULT_SYSTEM_PROMPT_ZH;
+        return DEFAULT_SYSTEM_PROMPT[isEnglish() ? 1 : 0];
     }
 
     /**

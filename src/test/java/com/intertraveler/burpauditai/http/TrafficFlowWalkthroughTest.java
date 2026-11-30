@@ -8,7 +8,6 @@ import burp.api.montoya.http.message.responses.HttpResponse;
 import burp.api.montoya.logging.Logging;
 import com.intertraveler.burpauditai.ai.AiClient;
 import com.intertraveler.burpauditai.ai.FakeAiClient;
-import com.intertraveler.burpauditai.config.Settings;
 import com.intertraveler.burpauditai.history.AnalysisHistoryStore;
 import com.intertraveler.burpauditai.history.AnalysisTrigger;
 import com.intertraveler.burpauditai.skills.SkillLoader;
@@ -65,8 +64,7 @@ class TrafficFlowWalkthroughTest {
             Path skillsDir = Files.createTempDirectory("auditai-skills-empty-");
             try {
                 SkillLoader loader = SkillLoader.fromDirectory(skillsDir);
-                TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, Settings.createDefault(),
-                        null, stateStore, loader);
+                TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, null, stateStore, loader);
                 try {
                     HttpRequest request = fakeRequest("GET", "/me", "api.noskill.test", "");
                     HttpResponse response = fakeResponse((short) 200, "application/json", "{\"id\":1}");
@@ -125,8 +123,7 @@ class TrafficFlowWalkthroughTest {
                             + "\"analysis\": \"【风险点】综合 SQL 注入与 XSS 视角，无明显风险\\n【建议】继续观察\", "
                             + "\"risk\": \"none\", \"findings\": []}");
 
-            TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, Settings.createDefault(),
-                    null, stateStore, loader);
+            TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, null, stateStore, loader);
             try {
                 HttpRequest request = fakeRequest("GET", "/users/1", "api.pick.test", "");
                 HttpResponse response = fakeResponse((short) 200, "application/json", "{}");
@@ -192,8 +189,7 @@ class TrafficFlowWalkthroughTest {
                             + "\"analysis\": \"【风险点】请求简单，无需专项技能\\n【建议】保持\", "
                             + "\"risk\": \"none\", \"findings\": []}");
 
-            TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, Settings.createDefault(),
-                    null, stateStore, loader);
+            TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, null, stateStore, loader);
             try {
                 HttpRequest request = fakeRequest("GET", "/health", "api.skip.test", "");
                 HttpResponse response = fakeResponse((short) 200, "text/plain", "ok");
@@ -242,8 +238,7 @@ class TrafficFlowWalkthroughTest {
                     + "\"description\": \"参数 id 存在注入\"}]}";
             FakeAiClient ai = new FakeAiClient(phase1Final);
 
-            TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, Settings.createDefault(),
-                    null, stateStore, loader);
+            TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, null, stateStore, loader);
             try {
                 HttpRequest request = fakeRequest("GET", "/user?id=1", "api.final.test", "");
                 HttpResponse response = fakeResponse((short) 200, "application/json", "{}");
@@ -295,8 +290,7 @@ class TrafficFlowWalkthroughTest {
             // 阶段 1 模型返回纯文本（非 JSON，宽松 fallback 也救不了）
             FakeAiClient ai = new FakeAiClient("（模型自由文本，不是 JSON）");
 
-            TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, Settings.createDefault(),
-                    null, stateStore, loader);
+            TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, null, stateStore, loader);
             try {
                 HttpRequest request = fakeRequest("GET", "/x", "api.badjson.test", "");
                 HttpResponse response = fakeResponse((short) 200, "text/plain", "ok");
@@ -430,8 +424,7 @@ class TrafficFlowWalkthroughTest {
                                 + "\"analysis\": \"【风险点】结合历史看当前请求属正常行为\\n【建议】保持\", "
                                 + "\"risk\": \"none\", \"findings\": []}");
 
-                TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, Settings.createDefault(),
-                        store, stateStore, loader);
+                TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, store, stateStore, loader);
                 try {
                     HttpRequest request = fakeRequest("GET", "/me", "api.multi.test", "");
                     HttpResponse response = fakeResponse((short) 200, "application/json", "{\"id\":1}");
@@ -620,8 +613,7 @@ class TrafficFlowWalkthroughTest {
                             + "\"risk\": \"none\", \"findings\": []}",
                     "");
 
-            TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, Settings.createDefault(),
-                    null, stateStore, loader);
+            TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, null, stateStore, loader);
             try {
                 HttpRequest request = fakeRequest("GET", "/x", "api.p2fail.test", "");
                 HttpResponse response = fakeResponse((short) 200, "text/plain", "ok");
@@ -674,8 +666,7 @@ class TrafficFlowWalkthroughTest {
             String phase2WrapUp = "{\"analysis\": \"仅凭自动激活技能已收尾。\", \"tool_calls\": []}";
             FakeAiClient ai = new FakeAiClient(phase2WrapUp);
 
-            TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, Settings.createDefault(),
-                    null, stateStore, loader);
+            TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, null, stateStore, loader);
             try {
                 HttpRequest request = fakeRequest("GET", "/x", "api.pinonly.test", "");
                 HttpResponse response = fakeResponse((short) 200, "text/plain", "ok");
@@ -740,8 +731,7 @@ class TrafficFlowWalkthroughTest {
             String phase2Response = "{\"analysis\": \"OK\", \"tool_calls\": []}";
             FakeAiClient ai = new FakeAiClient(phase1Response, phase2Response);
 
-            TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, Settings.createDefault(),
-                    null, stateStore, loader);
+            TrafficAnalyzer analyzer = new TrafficAnalyzer(fakeMontoyaApi(), ai, null, stateStore, loader);
             try {
                 HttpRequest request = fakeRequest("GET", "/x", "api.mixedpin.test", "");
                 HttpResponse response = fakeResponse((short) 200, "text/plain", "ok");

@@ -39,7 +39,7 @@ final class OpenAiCompatibleClientTest {
 
     private static OpenAiCompatibleClient clientFor(AiConfig config) {
         return new OpenAiCompatibleClient(
-                new Settings(List.of(config), config.getName(), ""),
+                new Settings(List.of(config), config.getName()),
                 TEST_EXECUTOR);
     }
 
@@ -101,7 +101,7 @@ final class OpenAiCompatibleClientTest {
     @DisplayName("未配置任何 AI 服务：同步抛可读的 AiException（不发请求）")
     void completeAsync_withoutConfig_throwsAiException() {
         OpenAiCompatibleClient client = new OpenAiCompatibleClient(
-                new Settings(List.of(), null, ""),
+                new Settings(List.of(), null),
                 TEST_EXECUTOR);
         AiException ex = assertThrows(AiException.class,
                 () -> client.completeAsync("system", "user"));

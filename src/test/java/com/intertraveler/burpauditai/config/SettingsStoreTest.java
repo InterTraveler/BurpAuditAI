@@ -28,7 +28,7 @@ final class SettingsStoreTest {
         assertNull(s.activeConfig());
     }
 
-    /** 新格式 → 写盘后能完整读回（顺序、字段、激活项、自定义提示词）。 */
+    /** 新格式 → 写盘后能完整读回（顺序、字段、激活项）。 */
     @Test
     void saveAndLoadRoundTrip() {
         InMemoryPreferences prefs = new InMemoryPreferences();
@@ -37,14 +37,13 @@ final class SettingsStoreTest {
         AiConfig deepseek = new AiConfig("DeepSeek", "https://api.deepseek.com", "sk-xxx",
                 "deepseek-v4-flash", 30, 4096);
         AiConfig ollama = new AiConfig("Ollama", "http://localhost:11434/v1", "", "llama3", 60, 2048);
-        Settings original = new Settings(java.util.List.of(deepseek, ollama), "Ollama", "my prompt");
+        Settings original = new Settings(java.util.List.of(deepseek, ollama), "Ollama");
 
         store.save(original);
 
         Settings loaded = store.load();
         assertEquals(2, loaded.configs().size());
         assertEquals("Ollama", loaded.activeName());
-        assertEquals("my prompt", loaded.customPrompt());
 
         AiConfig deepseekLoaded = loaded.configs().stream()
                 .filter(c -> c.getName().equals("DeepSeek")).findFirst().orElseThrow();
@@ -126,17 +125,6 @@ final class SettingsStoreTest {
         Settings s = store.load();
         assertEquals(1, s.configs().size());
         assertEquals("good", s.configs().get(0).getName());
-    }
-
-    /** saveCustomPrompt：单独写提示词，不影响其他字段。 */
-    @Test
-    void saveCustomPromptDoesNotTouchOtherFields() {
-        InMemoryPreferences prefs = new InMemoryPreferences();
-        SettingsStore store = new SettingsStore(prefs);
-        store.saveCustomPrompt("新的提示词");
-        assertEquals("新的提示词", prefs.strings.get("com.auditai.customPrompt"));
-        // aiServices 键不应被设置
-        assertNull(prefs.strings.get("com.auditai.aiServices"));
     }
 
     /** 保存时应清掉旧版单配置键（避免后续误读 / 占位数据）。 */
@@ -302,7 +290,7 @@ final class SettingsStoreTest {
         store.save(new Settings(
                 new ArrayList<>(List.of(
                         new AiConfig("X", "u", "sk-secret-plaintext", "m", 30, 1024))),
-                "X", ""));
+                "X"));
         String stored = prefs.strings.get("com.auditai.aiServices");
         assertNotNull(stored);
         org.junit.jupiter.api.Assertions.assertFalse(stored.contains("sk-secret-plaintext"),

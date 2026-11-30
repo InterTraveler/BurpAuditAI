@@ -56,7 +56,7 @@ public final class OpenAiCompatibleClient implements AiClient {
     private final Gson gson = new Gson();
 
     /**
-     * @param settings     共享的完整设置（含当前激活 AI 服务配置 + 全局提示词）。
+     * @param settings     共享的完整设置（含当前激活 AI 服务配置）。
      * @param httpExecutor 出站调用绑定的执行器。
      */
     public OpenAiCompatibleClient(Settings settings, ExecutorService httpExecutor) {

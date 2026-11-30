@@ -56,7 +56,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * "设置"页签：垂直排布两个功能区。
+ * "设置"页签：垂直排布三个功能区。
  *
  *   AI 服务：支持保存多份 AI 服务配置（DeepSeek / Ollama / 自定义…），
  *       通过顶部下拉列表切换。下拉列表的最后一项是固定的占位项
@@ -66,8 +66,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  *       "测试连接"。底部按钮按顺序：测试连接 / 删除设置——表单字段随动：
  *       任意字段变化后 {@value #SERVICE_DEBOUNCE_MS}ms 自动保存到 settings + 磁盘，
  *       校验失败（名称空 / 重名 / 等于占位项）弹 Toast 提示并保留旧值。
- *   提示词：编辑自定义系统提示词（留空 = 使用内置默认），可"恢复默认"。
- *       提示词是全局设置，不随 AI 服务配置切换。
+ *   被动分析：启用开关 + URL 过滤正则，变化即生效并落盘。
+ *   语言：中 / English 切换，影响整个扩展界面与下发给模型的提示词语言。
  *
  * 自定义分析技能已迁出到独立 SKILLS 页签（见 {@code com.intertraveler.burpauditai.skills}）。
  *
@@ -97,11 +97,10 @@ public final class SettingsPanel extends JPanel implements LocaleAware {
      */
     private String addNewLabel = I18n.get().t("ui.settings.addNew");
 
-    /** 完整设置（多份 AI 服务配置 + 当前激活 + 全局提示词）——所有 UI 写操作都通过它生效。 */
+    /** 完整设置（多份 AI 服务配置 + 当前激活）——所有 UI 写操作都通过它生效。 */
     private final Settings settings;
 
     private final SettingsStore settingsStore;
-    private final PromptBuilder promptBuilder;
 
     /**
      * Montoya API 门面：用于把"hook / 监听器异常"等诊断写入 Extender Output，
@@ -182,21 +181,6 @@ public final class SettingsPanel extends JPanel implements LocaleAware {
      * 不动 UI。
      */
     private long testGeneration;
-
-    // —— 提示词区 ——
-    private final JTextArea promptArea = new JTextArea(10, 70);
-    private final JButton savePromptButton = RoundedButton.standard(I18n.button("ui.settings.savePrompt"));
-    private final JButton resetPromptButton = RoundedButton.standard(I18n.button("ui.common.reset"));
-
-    /**
-     * 提示词框当前内容是否为"内置默认提示词的参考展示"（而非用户草稿）。
-     *
-     * 无自定义提示词时，框内展示当前语言的默认提示词供参考/修改。切语言时若框内
-     * 仍是上一语言的"参考默认"（用户没动过），应跟随语言重填；但若用户已输入未保存的
-     * 草稿，切换语言绝不能把它覆盖掉。用户一旦编辑（DocumentListener）或保存（savePrompt）
-     * 即置 false；resetPrompt 与 refreshI18n 重填默认后置 true。
-     */
-    private boolean promptAreaShowsDefault;
 
     // —— 被动分析区：开关 + URL 过滤正则（实时生效，无保存按钮） ——
     /**
@@ -319,13 +303,12 @@ public final class SettingsPanel extends JPanel implements LocaleAware {
         this.api = api;
         this.settings = settings;
         this.settingsStore = settingsStore;
-        this.promptBuilder = new PromptBuilder(settings::customPrompt, I18n.get()::current);
 
         // 下拉列表只放"配置名称 + 末位占位项"——和持久化数据解耦，所有变更都通过 settings 走。
         this.serviceDropdown = new JComboBox<>();
 
-        // 四个功能区垂直排布，整体放入滚动面板（设置项多时也能完整展示）。
-        // 顺序：AI 服务 → 被动分析 → 提示词 → 语言（语言放在最末,与 SettingsPanel 内
+        // 三个功能区垂直排布，整体放入滚动面板（设置项多时也能完整展示）。
+        // 顺序：AI 服务 → 被动分析 → 语言（语言放在最末,与 SettingsPanel 内
         // 其它"配置"项区分开,让用户清楚它是"切换 UI 表现"而非"业务配置"）。
         JPanel content = new JPanel();
         content.setLayout(new BoxLayout(content, BoxLayout.Y_AXIS));
@@ -334,8 +317,6 @@ public final class SettingsPanel extends JPanel implements LocaleAware {
         content.add(leftAligned(buildServiceSection()));
         content.add(Box.createVerticalStrut(8));
         content.add(leftAligned(buildPassiveAnalysisSection()));
-        content.add(Box.createVerticalStrut(8));
-        content.add(leftAligned(buildPromptSection()));
         content.add(Box.createVerticalStrut(8));
         content.add(leftAligned(buildLanguageSection()));
 
@@ -358,29 +339,6 @@ public final class SettingsPanel extends JPanel implements LocaleAware {
         // —— 初始化 UI：填充下拉、回填表单 ——
         refreshDropdown();
         populateFormFromActive();
-        // 提示词区：有自定义显示自定义，否则显示当前生效的默认提示词（供参考/修改）。
-        String currentPrompt = settings.customPrompt();
-        boolean hasCustomPrompt = currentPrompt != null && !currentPrompt.isBlank();
-        promptArea.setText(hasCustomPrompt ? currentPrompt : promptBuilder.buildDefaultSystemPrompt());
-        promptAreaShowsDefault = !hasCustomPrompt;
-        promptArea.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 12));
-        // 用户编辑(含删除到空)即视为"框内不再是默认参考",防止切语言时覆盖未保存草稿。
-        promptArea.getDocument().addDocumentListener(new DocumentListener() {
-            @Override
-            public void insertUpdate(DocumentEvent e) {
-                promptAreaShowsDefault = false;
-            }
-
-            @Override
-            public void removeUpdate(DocumentEvent e) {
-                promptAreaShowsDefault = false;
-            }
-
-            @Override
-            public void changedUpdate(DocumentEvent e) {
-                promptAreaShowsDefault = false;
-            }
-        });
 
         // 被动分析区：先回填、再挂监听器（顺序很关键——挂监听器之前的 setSelected/setText
         // 会触发 ChangeListener / DocumentListener，导致初始化时"无意义的自动保存"）。
@@ -406,8 +364,6 @@ public final class SettingsPanel extends JPanel implements LocaleAware {
         serviceDropdown.addActionListener(dropdownChangeListener);
         testButton.addActionListener(e -> testConnection());
         deleteServiceButton.addActionListener(e -> deleteCurrentService());
-        savePromptButton.addActionListener(e -> savePrompt());
-        resetPromptButton.addActionListener(e -> resetPrompt());
 
         // 注册 I18n 监听:语言切换时刷新所有可见文案。
         I18n.get().onChange(lang -> refreshI18n());
@@ -1074,45 +1030,13 @@ public final class SettingsPanel extends JPanel implements LocaleAware {
     }
 
     /**
-     * 为"测试连接"构造一个临时 Settings：保留主设置里的 customPrompt，
-     * 但 activeConfig 用表单值临时构造（不影响持久化的配置列表）。
+     * 为"测试连接"构造一个临时 Settings：activeConfig 用表单值临时构造
+     * （不影响持久化的配置列表）。
      */
     private Settings buildTestSettings(AiConfig tempActive) {
         return new Settings(
                 new java.util.ArrayList<>(java.util.List.of(tempActive)),
-                tempActive.getName(),
-                settings.customPrompt());
-    }
-
-    // ========== 提示词区 ==========
-
-    /** 构建"提示词"标题区。 */
-    private JPanel buildPromptSection() {
-        JPanel panel = new JPanel(new BorderLayout());
-        panel.setBorder(I18n.titledBorder("ui.settings.section.prompt"));
-
-        JLabel hint = I18n.label("ui.settings.promptHint");
-        hint.setFont(hint.getFont().deriveFont(Font.PLAIN, 12f));
-        hint.setBorder(BorderFactory.createEmptyBorder(0, 6, 4, 6));
-        panel.add(hint, BorderLayout.NORTH);
-
-        panel.add(new JScrollPane(promptArea), BorderLayout.CENTER);
-
-        // 左对齐 + 与 AI 服务区一致的按钮间距，保证两个功能区的按钮视觉对齐。
-        JPanel buttons = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
-        buttons.add(savePromptButton);
-        buttons.add(resetPromptButton);
-        panel.add(buttons, BorderLayout.SOUTH);
-        return panel;
-    }
-
-    /** 保存提示词:编辑器内容 → 共享配置 → 持久化。 */
-    private void savePrompt() {
-        settings.setCustomPrompt(promptArea.getText());
-        settingsStore.saveCustomPrompt(settings.customPrompt());
-        // 保存后框内内容 = 用户自定义,不再是"默认参考",后续语言切换不再重写它。
-        promptAreaShowsDefault = false;
-        toast.show(I18n.get().t("ui.settings.toast.savedPrompt"));
+                tempActive.getName());
     }
 
     // ========== 语言切换区 ==========
@@ -1124,7 +1048,7 @@ public final class SettingsPanel extends JPanel implements LocaleAware {
     private final JButton langEnButton = I18n.button("ui.lang.en");
 
     /**
-     * 构建"语言"标题区:放置在"提示词"区下面作为最后一个模块。
+     * 构建"语言"标题区:作为最后一个模块。
      *   语言:
      *   [ 中文 ]  [ English ]   &lt;-- 当前语言高亮(蓝字加粗)
      */
@@ -1412,22 +1336,10 @@ public final class SettingsPanel extends JPanel implements LocaleAware {
         }
     }
 
-    /** 恢复默认：清空自定义提示词，并把编辑器内容恢复为默认提示词。 */
-    private void resetPrompt() {
-        settings.setCustomPrompt("");
-        settingsStore.saveCustomPrompt("");
-        promptArea.setText(promptBuilder.buildDefaultSystemPrompt());
-        // setText 触发的 DocumentListener 会把标记置 false,这里补回:
-        // 重置后框内是"当前语言的默认参考",后续切语言时应跟随重填。
-        promptAreaShowsDefault = true;
-        toast.show(I18n.get().t("ui.settings.toast.resetPrompt"));
-    }
-
     /**
      * 语言切换时刷新设置页签内的非自动订阅 UI 元素:
      *   {@code addNewLabel}（下拉占位符）+ 整条下拉（按最新翻译重排条目）；
-     *   语言按钮的高亮态（按当前语言切换"加粗蓝字 / 平铺灰字"）；
-     *   默认提示词（框内为"参考默认"且无自定义时）跟随语言重填。
+     *   语言按钮的高亮态（按当前语言切换"加粗蓝字 / 平铺灰字"）。
      * 其它按钮 / 复选框 / Label / TitledBorder / tooltip 由 I18n 弱引用
      * 订阅自动刷新,这里不再手动 setText。
      *
@@ -1443,16 +1355,6 @@ public final class SettingsPanel extends JPanel implements LocaleAware {
         PromptBuilder.Lang cur = I18n.get().current();
         highlightLangButton(langZhButton, cur == PromptBuilder.Lang.ZH);
         highlightLangButton(langEnButton, cur == PromptBuilder.Lang.EN);
-        // 默认提示词(框内为"参考默认"且无自定义时):跟随 UI 语言切换重填。
-        // 保护两条边界:
-        //  1) 用户已自定义提示词(那是给 AI 看的指令,跟用户语言习惯走) → 不动;
-        //  2) 框内有"未保存草稿"(promptAreaShowsDefault=false) → 绝不能覆盖。
-        String custom = settings.customPrompt();
-        if ((custom == null || custom.isBlank()) && promptAreaShowsDefault) {
-            promptArea.setText(promptBuilder.buildDefaultSystemPrompt(cur));
-            // setText 触发的 DocumentListener 会把标记置 false,这里补回。
-            promptAreaShowsDefault = true;
-        }
         // 被动分析正则校验状态:文案是 i18n 化的,切语言后必须基于当前输入重新填充。
         refreshPassiveRegexStatus();
     }

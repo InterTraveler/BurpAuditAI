@@ -8,7 +8,7 @@ import java.util.Objects;
 import java.util.Set;
 
 /**
- * 完整设置：所有 AI 服务配置 + 当前激活项 + 全局自定义系统提示词 + 被动分析配置。
+ * 完整设置：所有 AI 服务配置 + 当前激活项 + 被动分析配置。
  *
  * 当前激活项用一份独立的 activeConfig 引用持有，切换时整体替换引用
  * （构造新 AiConfig 一次性发布）——下游组件读到的是"全旧"或"全新"的完整对象，
@@ -20,15 +20,12 @@ public final class Settings {
 
     private final List<AiConfig> configs;
 
-    // 下游组件持这三个引用。activeConfig 是 AiConfig 多字段对象必须整体替换，
-    // activeName 和 customPrompt 是 String 整体替换。EDT 写、TrafficAnalyzer
-    // 单线程池读，volatile 保证可见性。
+    // 下游组件持这两个引用。activeConfig 是 AiConfig 多字段对象必须整体替换，
+    // activeName 是 String 整体替换。EDT 写、TrafficAnalyzer 单线程池读，
+    // volatile 保证可见性。
 
     /** 当前激活项的名称，列表为空时为 null。 */
     private volatile String activeName;
-
-    /** 全局自定义系统提示词，所有 AI 配置共用。 */
-    private volatile String customPrompt;
 
     /**
      * 当前激活项的稳定共享引用。下游组件（AI 客户端、分析器）持有它。
@@ -43,22 +40,20 @@ public final class Settings {
     private volatile String passiveAnalysisUrlRegex;
 
     /** 构造配置集（兼容旧调用方，不携带被动分析配置）。 */
-    public Settings(List<AiConfig> configs, String activeName, String customPrompt) {
-        this(configs, activeName, customPrompt, false, "");
+    public Settings(List<AiConfig> configs, String activeName) {
+        this(configs, activeName, false, "");
     }
 
     /**
      * @param configs                 所有 AI 服务配置；可为空，构造时复制为可变副本。
      * @param activeName             期望激活的配置名；找不到或 configs 为空时按"无激活"处理。
-     * @param customPrompt           全局自定义系统提示词；null 时按空串处理。
      * @param passiveAnalysisEnabled 是否启用被动流量分析。
      * @param passiveAnalysisUrlRegex 被动分析的 URL 过滤正则；null 时按空串处理。
      */
-    public Settings(List<AiConfig> configs, String activeName, String customPrompt,
+    public Settings(List<AiConfig> configs, String activeName,
                     boolean passiveAnalysisEnabled, String passiveAnalysisUrlRegex) {
         Objects.requireNonNull(configs, "configs");
         this.configs = new ArrayList<>(configs);
-        this.customPrompt = customPrompt == null ? "" : customPrompt;
         this.passiveAnalysisEnabled = passiveAnalysisEnabled;
         this.passiveAnalysisUrlRegex = passiveAnalysisUrlRegex == null ? "" : passiveAnalysisUrlRegex;
         setActiveFrom(findByName(activeName));
@@ -110,17 +105,6 @@ public final class Settings {
     /** 当前激活项的稳定引用（切换时整体替换为新对象），列表为空时返回 null。 */
     public AiConfig activeConfig() {
         return activeConfig;
-    }
-
-    public String customPrompt() {
-        return customPrompt;
-    }
-
-    /**
-     * @param customPrompt 自定义系统提示词；null 当空串处理。
-     */
-    public void setCustomPrompt(String customPrompt) {
-        this.customPrompt = customPrompt == null ? "" : customPrompt;
     }
 
     public boolean isPassiveAnalysisEnabled() {
@@ -238,7 +222,7 @@ public final class Settings {
 
     /** 首次安装的空配置集。 */
     public static Settings createDefault() {
-        return new Settings(new ArrayList<>(), null, "");
+        return new Settings(new ArrayList<>(), null);
     }
 
     /** 用 activeConfig 字段深拷贝一份独立 AiConfig；无激活项时返回 null。 */

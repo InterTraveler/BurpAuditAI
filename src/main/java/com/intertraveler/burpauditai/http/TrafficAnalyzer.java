@@ -7,7 +7,6 @@ import com.intertraveler.burpauditai.ai.AiClient;
 import com.intertraveler.burpauditai.ai.AiException;
 import com.intertraveler.burpauditai.ai.CancellableAiCall;
 import com.intertraveler.burpauditai.ai.PromptBuilder;
-import com.intertraveler.burpauditai.config.Settings;
 import com.intertraveler.burpauditai.history.AnalysisHistoryEntry;
 import com.intertraveler.burpauditai.history.AnalysisHistoryStore;
 import com.intertraveler.burpauditai.history.RiskLevel;
@@ -108,7 +107,6 @@ public final class TrafficAnalyzer {
 
     private final MontoyaApi api;
     private final AiClient aiClient;
-    private final Settings settings;
     private final PromptBuilder promptBuilder;
     private final AnalysisHistoryStore store;
     private final SkillStateStore skillStateStore;
@@ -123,7 +121,6 @@ public final class TrafficAnalyzer {
     /**
      * @param api               Burp API 门面（仅用于日志输出）。
      * @param aiClient          AI 客户端实现。
-     * @param settings          共享完整设置（用于读取当前激活 AI 配置 + 全局自定义提示词）。
      * @param store             当前会话的"已分析历史"库；可为 null（此时 {@code userContext}
      *                          里的 {@code {related}} 占位符回退为"历史库不可用"占位文本）。
      * @param skillStateStore   技能启用态仓库：{@code TrafficAnalyzer} 每次分析时读一次，
@@ -134,27 +131,27 @@ public final class TrafficAnalyzer {
      * @param languageSupplier  当前 UI 语言提供方（{@code () -> I18n.get().current()}），
      *                          传 null 时固定中文。
      */
-    public TrafficAnalyzer(MontoyaApi api, AiClient aiClient, Settings settings,
+    public TrafficAnalyzer(MontoyaApi api, AiClient aiClient,
                           AnalysisHistoryStore store,
                           SkillStateStore skillStateStore, SkillLoader skillLoader,
                           java.util.function.BiFunction<HttpRequest, HttpResponse,
                                   List<Tool>> toolFactory,
                           Supplier<PromptBuilder.Lang> languageSupplier) {
-        this(api, aiClient, settings, store, skillStateStore, skillLoader, toolFactory, true, languageSupplier);
+        this(api, aiClient, store, skillStateStore, skillLoader, toolFactory, true, languageSupplier);
     }
 
     /** 便捷构造器：固定中文（不感知 UI 语言切换），无工具。 */
-    public TrafficAnalyzer(MontoyaApi api, AiClient aiClient, Settings settings,
+    public TrafficAnalyzer(MontoyaApi api, AiClient aiClient,
                           AnalysisHistoryStore store,
                           SkillStateStore skillStateStore, SkillLoader skillLoader) {
-        this(api, aiClient, settings, store, skillStateStore, skillLoader, null, true, null);
+        this(api, aiClient, store, skillStateStore, skillLoader, null, true, null);
     }
 
     /**
      * 完整构造器（含 info 日志开关 + 工具工厂 + 语言 supplier）：被动分析等高频路径可关掉
      * "每条分析一条日志"。
      */
-    public TrafficAnalyzer(MontoyaApi api, AiClient aiClient, Settings settings,
+    public TrafficAnalyzer(MontoyaApi api, AiClient aiClient,
                            AnalysisHistoryStore store,
                            SkillStateStore skillStateStore, SkillLoader skillLoader,
                            java.util.function.BiFunction<HttpRequest, HttpResponse,
@@ -163,11 +160,10 @@ public final class TrafficAnalyzer {
                            Supplier<PromptBuilder.Lang> languageSupplier) {
         this.api = api;
         this.aiClient = aiClient;
-        this.settings = settings;
         this.logInfoEnabled = logInfoEnabled;
-        // 提示词构造器:Supplier 让 customPrompt / language 都实时取,这样在设置界面
-        // 改完提示词或切语言后无需重建分析器即可立即生效。
-        this.promptBuilder = new PromptBuilder(settings::customPrompt, languageSupplier);
+        // 提示词构造器:Supplier 让 language 实时取,这样在设置界面
+        // 切语言后无需重建分析器即可立即生效。
+        this.promptBuilder = new PromptBuilder(languageSupplier);
         this.store = store;
         this.skillStateStore = skillStateStore;
         this.skillLoader = skillLoader;

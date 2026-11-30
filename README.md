@@ -211,7 +211,7 @@ src/main/java/com/auditai/burp/
 ├── config/                       Configuration / persistence
 │   ├── AiConfig.java               single provider config
 │   ├── ApiKeyCipher.java           XOR + Base64 obfuscation
-│   ├── Settings.java               multi-provider + active + prompt + passive config
+│   ├── Settings.java               multi-provider + active + passive config
 │   └── SettingsStore.java          Montoya Preferences I/O
 │
 ├── history/                      Analysis history
@@ -272,7 +272,7 @@ src/main/java/com/auditai/burp/
 │   ├── MainTab.java                 JTabbedPane container
 │   ├── AnalysisPanel.java           multi-message tabs (Repeater-like)
 │   ├── MessageTab.java              single message tab + buttons
-│   ├── SettingsPanel.java           AI + prompt + passive config
+│   ├── SettingsPanel.java           AI + passive config
 │   ├── AnalysisHistoryPanel.java    history table
 │   ├── FindingsPanel.java           findings list + detail
 │   ├── AuditTrailDialog.java        standalone window showing audit-trail XML for a history entry
@@ -361,7 +361,7 @@ ProxyResponseHandler ──┘
 | Add a new AI provider | Check if it speaks OpenAI `/v1/chat/completions` — usually it does. If not, subclass `AiClient` and register in `AuditAiExtension`. |
 | Add a new UI tab | New `JPanel` + `mainTab.addTab(...)` in `AuditAiExtension`. |
 | Add a new risk level | Extend `Severity` / `RiskLevel` enums. |
-| Change the prompt template | Edit `src/main/resources/prompts/*.txt` or set a custom prompt in **Settings**. |
+| Change the prompt template | Edit `src/main/resources/prompts/*.txt`, or add a skill (`SKILL.md`). |
 
 ---
 
@@ -710,9 +710,10 @@ well. We test against:
 
 **Q: Can I use a custom prompt instead of the default?**
 
-**A:** Yes. **AuditAI → Settings → Custom system prompt** (leave empty for default).
-The custom prompt is used as the *base*; the skill catalog / chosen
-skills' prompts are still appended on top of it.
+**A:** The system prompt is built-in and not editable from the UI. To add your
+own analysis instructions, write a **skill** (`SKILL.md`) instead — its body is
+appended to the system prompt when the model selects it. See
+[SKILLS System](#skills-system).
 
 ### Analysis
 
@@ -1150,7 +1151,7 @@ ProxyResponseHandler ──┘
 | 新增服务商 | 先看是不是 OpenAI `/v1/chat/completions` 兼容，否则子类化 `AiClient` 并在 `AuditAiExtension` 注册。 |
 | 新增页签 | 新 `JPanel` + 在入口加一行 `addTab`。 |
 | 新增风险等级 | 扩枚举。 |
-| 改提示词 | 改资源文件或在设置页填自定义提示词。 |
+| 改提示词 | 改资源文件，或加一个技能（`SKILL.md`）。 |
 
 ---
 
@@ -1442,8 +1443,8 @@ BurpAuditAI/
 
 **Q：能用自定义提示词替代默认的吗？**
 
-**答：** 可以。**AuditAI → 设置 → 自定义系统提示词**（留空用默认）。
-自定义提示词作为*基础*提示词，技能目录 / 选中技能的 `prompt` 仍会在它之上拼接。
+**答：** 系统提示词是内置的，不能在界面里改。要加自己的分析指令，请改用**技能**
+（`SKILL.md`）——它的正文会在模型选中该技能时拼到系统提示词里。参见[技能系统](#技能系统)。
 
 ### 分析
 

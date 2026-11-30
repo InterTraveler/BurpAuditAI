@@ -69,7 +69,7 @@ without good reason:
 - [ ] Use a **dedicated API key** with the minimum required scope
       (e.g. a project-scoped key for DeepSeek / OpenAI).
 - [ ] Enable the redaction features — they are on by default; do not
-      override them with custom prompt templates that ask the model to
+      override them with skill prompts that ask the model to
       "echo back the headers".
 - [ ] If you work in a regulated environment, **run a local model**
       (Ollama, LM Studio, vLLM) and never send traffic to a remote endpoint.

@@ -7,8 +7,8 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 
 /**
  * {@link AiConfig} 单元测试：{@code AiConfig} 只承载"单条 AI 服务配置"
- * （name / baseUrl / apiKey / model / timeout / maxTokens），全局提示词由 {@link Settings}
- * 持有。本测试覆盖字段读写、{@link AiConfig#copyFrom} 的"原地替换字段"语义。
+ * （name / baseUrl / apiKey / model / timeout / maxTokens），多配置集合与当前激活项由
+ * {@link Settings} 持有。本测试覆盖字段读写、{@link AiConfig#copyFrom} 的"原地替换字段"语义。
  */
 final class AiConfigTest {
 

@@ -25,10 +25,9 @@ import java.util.List;
  *       注：此 key 前缀刻意不与 Java 包路径（{@code com.intertraveler.burpauditai.*}）绑定，
  *       以保留未来调整包结构时的数据兼容性。
  *
- * 当前存储布局（多 AI 服务配置 + 当前激活项 + 全局提示词）：
+ * 当前存储布局（多 AI 服务配置 + 当前激活项）：
  *   {@code aiServices}：JSON 数组，元素为完整 AiConfig 字段；
- *   {@code activeAiService}：当前激活项的 {@code name}；
- *   {@code customPrompt}：全局自定义系统提示词。
+ *   {@code activeAiService}：当前激活项的 {@code name}。
  *
  * 兼容 v0.2 的单配置存储：若 {@code aiServices} 键不存在但存在
  * {@code baseUrl}/{@code model} 等旧键，则按旧键构造一条配置迁入新结构，
@@ -44,9 +43,6 @@ public final class SettingsStore {
 
     /** 当前激活 AI 服务配置项的名称。 */
     private static final String KEY_ACTIVE_AI_SERVICE = KEY_PREFIX + "activeAiService";
-
-    /** 全局自定义系统提示词。 */
-    private static final String KEY_CUSTOM_PROMPT = KEY_PREFIX + "customPrompt";
 
     /** 是否启用"被动流量分析"——Proxy 流量自动送 AI 分析。 */
     private static final String KEY_PASSIVE_ANALYSIS_ENABLED = KEY_PREFIX + "passiveAnalysisEnabled";
@@ -78,7 +74,6 @@ public final class SettingsStore {
      * @return 合并了持久化值与默认值的完整 Settings。
      */
     public Settings load() {
-        String customPrompt = readString(KEY_CUSTOM_PROMPT, "");
         boolean passiveEnabled = readBoolean(KEY_PASSIVE_ANALYSIS_ENABLED, false);
         String passiveRegex = readString(KEY_PASSIVE_ANALYSIS_URL_REGEX, "");
 
@@ -87,7 +82,7 @@ public final class SettingsStore {
         List<AiConfig> parsed = parseAiServicesJson(json);
         if (parsed != null && !parsed.isEmpty()) {
             String activeName = readString(KEY_ACTIVE_AI_SERVICE, parsed.get(0).getName());
-            return new Settings(parsed, activeName, customPrompt, passiveEnabled, passiveRegex);
+            return new Settings(parsed, activeName, passiveEnabled, passiveRegex);
         }
 
         // 2) 新格式缺失/解析失败 → 尝试从 v0.2 单配置键迁移。
@@ -95,7 +90,7 @@ public final class SettingsStore {
         if (migrated != null) {
             List<AiConfig> list = new ArrayList<>();
             list.add(migrated);
-            return new Settings(list, migrated.getName(), customPrompt, passiveEnabled, passiveRegex);
+            return new Settings(list, migrated.getName(), passiveEnabled, passiveRegex);
         }
 
         // 3) 完全没有持久化数据 → 返回出厂默认（包含被动分析默认配置）。
@@ -106,8 +101,8 @@ public final class SettingsStore {
     }
 
     /**
-     * 保存完整设置：把所有 AI 服务配置序列化为 JSON 写入一个键，把激活项名称和
-     * 提示词写入独立键。
+     * 保存完整设置：把所有 AI 服务配置序列化为 JSON 写入一个键，把激活项名称
+     * 写入独立键。
      *
      * 设计权衡：把整个列表写成一个 JSON 比"每条配置一组键"更紧凑、易于手工编辑，
      * 键更少也让"读到一半"的窗口更小（Burp Preferences 的每次写入本身不是原子的，
@@ -139,20 +134,11 @@ public final class SettingsStore {
             // 避免 Preferences 对 null 值语义差异导致读回脏状态。
             preferences.deleteString(KEY_ACTIVE_AI_SERVICE);
         }
-        preferences.setString(KEY_CUSTOM_PROMPT, settings.customPrompt());
         preferences.setBoolean(KEY_PASSIVE_ANALYSIS_ENABLED, settings.isPassiveAnalysisEnabled());
         preferences.setString(KEY_PASSIVE_ANALYSIS_URL_REGEX, settings.getPassiveAnalysisUrlRegex());
 
         // 旧格式单配置键不再需要：清掉避免未来误读（特别是迁移完成后）。
         clearLegacyKeys();
-    }
-
-    /**
-     * 把"自定义系统提示词"独立写盘——{@code SettingsPanel} 的"保存提示词"按钮调用，
-     * 不需要把整个 AI 服务列表重写一遍。
-     */
-    public void saveCustomPrompt(String customPrompt) {
-        preferences.setString(KEY_CUSTOM_PROMPT, customPrompt == null ? "" : customPrompt);
     }
 
     /**

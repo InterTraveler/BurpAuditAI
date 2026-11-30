@@ -25,7 +25,7 @@ import java.util.function.Consumer;
  * 当前包含五个页签，将来可继续扩展（JTabbedPane.addTab 追加即可）：
  *   分析：AnalysisPanel——报文页签容器（类似 Repeater，每次发送/新建
  *       生成编号页签 1、2、3…，每个页签独立分析，可切换查看）；
- *   设置：SettingsPanel——AI 服务、提示词、被动分析、语言切换；
+ *   设置：SettingsPanel——AI 服务、被动分析、语言切换；
  *   历史：AnalysisHistoryPanel——经 AI 分析模块处理过的报文记录
  *       （手动 / 被动分析）；
  *   问题：FindingsPanel——经模型分析后认为存在 / 可疑的 URL 列表，
@@ -48,7 +48,7 @@ public final class MainTab extends JTabbedPane implements LocaleAware {
     /** 分析页（多报文页签容器）。 */
     private final AnalysisPanel analysisPanel;
 
-    /** 设置页（AI 服务 / 提示词 / 被动分析 / 语言切换）。 */
+    /** 设置页（AI 服务 / 被动分析 / 语言切换）。 */
     private final SettingsPanel settingsPanel;
 
     /** "历史"页签：经 AI 分析模块处理过的报文记录（手动 / 被动分析）。 */
@@ -91,7 +91,7 @@ public final class MainTab extends JTabbedPane implements LocaleAware {
      * 完整构造器：把分析完成回调（手动分析->写历史库）显式注入到分析页。
      *
      * @param api              Burp API 门面（用于创建原生报文编辑器等）。
-     * @param settings         完整设置（多份 AI 服务配置 + 当前激活 + 全局提示词），设置页读写。
+     * @param settings         完整设置（多份 AI 服务配置 + 当前激活），设置页读写。
      * @param settingsStore    配置持久化仓库。
      * @param analyzer         分析编排器（每个报文页签触发 AI 调用）。
      * @param historyStore     "历史"页签使用的已分析历史 store；为 null 时页签显示空态。

@@ -155,7 +155,7 @@ class ToolLoopOrchestratorTest {
                 ToolOutcome.success("c"), ToolOutcome.success("d-never"));
         // 传 99 → 应被夹到 3
         ToolLoopOrchestrator orch = new ToolLoopOrchestrator(
-                null, ai, new PromptBuilder(() -> null, () -> PromptBuilder.Lang.ZH),
+                null, ai, new PromptBuilder(() -> PromptBuilder.Lang.ZH),
                 Map.of("replay_request", replay), List.of(), null, null, 99, () -> "STUB");
         orch.run(null);
         assertEquals(3, orch.usedBudget());
@@ -232,7 +232,7 @@ class ToolLoopOrchestratorTest {
             map.put(t.name, t);
         }
         return new ToolLoopOrchestrator(
-                null, ai, new PromptBuilder(() -> null, () -> PromptBuilder.Lang.ZH),
+                null, ai, new PromptBuilder(() -> PromptBuilder.Lang.ZH),
                 map, List.of(), null, null, budget, userSupplier);
     }
 

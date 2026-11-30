@@ -48,7 +48,7 @@ import java.util.concurrent.atomic.AtomicLong;
  *   ├── TrafficAnalyzer                —— 编排：报文 → 提示词 → AI → 分析结果
  *   ├── AnalysisHistoryStore           —— "历史"页签背后的已分析历史库
  *   ├── MainTab（多页签）              —— "分析"页（请求/响应编辑 + 手动分析）
- *   │                                   ＋"设置"页（AI 服务 / 提示词）
+ *   │                                   ＋"设置"页（AI 服务 / 被动分析 / 语言切换）
  *   │                                   ＋"历史"页（经 AI 分析的报文）
  *   │                                   ＋"问题"页（Finding 列表 + 详情）
  *   │                                   ＋"技能"页（SKILL.md 文件网格）
@@ -85,7 +85,7 @@ public final class AuditAiExtension implements BurpExtension {
         api.extension().setName("AuditAI");
 
         // 2. 加载配置：从 Burp 的持久化存储读取；首次使用则取默认值（见 Settings.createDefault）。
-        //    Settings 持有"多份 AI 服务配置 + 当前激活项 + 全局提示词 + 被动分析配置 + 历史容量配置"。
+        //    Settings 持有"多份 AI 服务配置 + 当前激活项 + 被动分析配置 + 历史容量配置"。
         SettingsStore settingsStore = new SettingsStore(api.persistence().preferences());
         Settings settings = settingsStore.load();
 
@@ -177,11 +177,10 @@ public final class AuditAiExtension implements BurpExtension {
             if (req == null) {
                 return List.of();
             }
-            PromptBuilder pb = new PromptBuilder(
-                    settings::customPrompt, I18n.get()::current);
+            PromptBuilder pb = new PromptBuilder(I18n.get()::current);
             return List.of(new ReplayTool(api, pb, req));
         };
-        TrafficAnalyzer analyzer = new TrafficAnalyzer(api, aiClient, settings, historyStore,
+        TrafficAnalyzer analyzer = new TrafficAnalyzer(api, aiClient, historyStore,
                 skillStateStore, skillLoader, toolFactory, I18n.get()::current);
 
         // 5.5 被动流量分析模块：独立线程池 + 独立 AI 执行器 + 指纹去重 + ProxyRequest/Response 回调。
@@ -215,7 +214,7 @@ public final class AuditAiExtension implements BurpExtension {
         // 被动分析使用独立的 TrafficAnalyzer 实例：与手动分析各自独占一个
         // 单线程执行器，被动流量洪峰不会把分析页的手动分析饿死在队尾。
         TrafficAnalyzer passiveTrafficAnalyzer = new TrafficAnalyzer(
-                api, aiClient, settings, historyStore, skillStateStore, skillLoader,
+                api, aiClient, historyStore, skillStateStore, skillLoader,
                 toolFactory, true, I18n.get()::current);
         // 被动分析结果回调：成功 / 失败统一走这里——
         //   1. 写问题库（findingStore 非 null 时；null 时降级丢弃结果）

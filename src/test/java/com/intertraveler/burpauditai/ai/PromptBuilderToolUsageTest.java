@@ -16,7 +16,7 @@ class PromptBuilderToolUsageTest {
 
     @Test
     void systemPromptForReplay_zh_containsToolUsageGuide() {
-        PromptBuilder builder = new PromptBuilder(() -> "你是一名安全测试专家", () -> Lang.ZH);
+        PromptBuilder builder = new PromptBuilder(() -> Lang.ZH);
         String prompt = builder.buildSystemPromptForReplay(List.of(), 3);
         assertTrue(prompt.contains("重放工具"),
                 "应包含「重放工具」说明头，实际：" + truncate(prompt, 300));
@@ -30,7 +30,7 @@ class PromptBuilderToolUsageTest {
 
     @Test
     void systemPromptForReplay_en_containsToolUsageGuide() {
-        PromptBuilder builder = new PromptBuilder(() -> null, () -> Lang.EN);
+        PromptBuilder builder = new PromptBuilder(() -> Lang.EN);
         String prompt = builder.buildSystemPromptForReplay(List.of(), 3);
         assertTrue(prompt.contains("Replay tool"),
                 "EN: should contain replay tool guide header");
@@ -45,7 +45,7 @@ class PromptBuilderToolUsageTest {
         Skill fakeSkill = new Skill(
                 "sql-injection", "SQL", "💉", "SQL 注入",
                 "本技能专注于 SQL 注入", null, 0, "sql-injection");
-        PromptBuilder builder = new PromptBuilder(() -> null, () -> Lang.ZH);
+        PromptBuilder builder = new PromptBuilder(() -> Lang.ZH);
         String prompt = builder.buildSystemPromptForReplay(List.of(fakeSkill), 3);
         assertTrue(prompt.contains("SQL 注入") || prompt.contains("SQL"));
         assertTrue(prompt.contains("重放工具"));
@@ -57,7 +57,7 @@ class PromptBuilderToolUsageTest {
         Skill fakeSkill = new Skill(
                 "sql-injection", "SQL", "💉", "SQL 注入",
                 "本技能专注于 SQL 注入", null, 0, "sql-injection");
-        PromptBuilder builder = new PromptBuilder(() -> null, () -> Lang.ZH);
+        PromptBuilder builder = new PromptBuilder(() -> Lang.ZH);
         String prompt = builder.buildSystemPromptForReplay(List.of(fakeSkill), 3);
         int posToolGuide = prompt.indexOf("重放工具");
         int posSkill = prompt.indexOf("【技能：");
@@ -73,7 +73,7 @@ class PromptBuilderToolUsageTest {
         Skill fakeSkill = new Skill(
                 "sql-injection", "SQLi", "💉", "SQL Injection",
                 "SQL injection focus", null, 0, "sql-injection");
-        PromptBuilder builder = new PromptBuilder(() -> null, () -> Lang.EN);
+        PromptBuilder builder = new PromptBuilder(() -> Lang.EN);
         String prompt = builder.buildSystemPromptForReplay(List.of(fakeSkill), 3);
         int posToolGuide = prompt.indexOf("Replay tool");
         int posSkill = prompt.indexOf("[Skill: ");
