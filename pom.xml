@@ -99,7 +99,7 @@
         <respcheck.version>[0.1,0.2)</respcheck.version>
 
         <!-- Build plugin versions. -->
-        <maven.compiler.plugin.version>3.13.0</maven.compiler.plugin.version>
+        <maven.compiler.plugin.version>3.16.0</maven.compiler.plugin.version>
         <maven.shade.plugin.version>3.5.2</maven.shade.plugin.version>
         <maven.surefire.plugin.version>3.2.5</maven.surefire.plugin.version>
     </properties>
