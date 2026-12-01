@@ -1,0 +1,2 @@
+[Internal rule scan hits]
+The lines below are hits from the local internal rule set (RespCheck) scanning this message. Evaluate every hit against the actual message: a hit is not a vulnerability, so rule out false positives yourself.

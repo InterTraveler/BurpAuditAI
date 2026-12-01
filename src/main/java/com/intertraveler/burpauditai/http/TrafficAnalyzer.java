@@ -10,6 +10,7 @@ import com.intertraveler.burpauditai.ai.PromptBuilder;
 import com.intertraveler.burpauditai.history.AnalysisHistoryEntry;
 import com.intertraveler.burpauditai.history.AnalysisHistoryStore;
 import com.intertraveler.burpauditai.history.RiskLevel;
+import com.intertraveler.burpauditai.rules.RespCheckScanner;
 import com.intertraveler.burpauditai.skills.DefaultEnabledSkill;
 import com.intertraveler.burpauditai.skills.Skill;
 import com.intertraveler.burpauditai.skills.SkillLoader;
@@ -19,6 +20,7 @@ import com.intertraveler.burpauditai.tools.ToolLoopOrchestrator;
 import com.intertraveler.burpauditai.util.TextUtil;
 import com.intertraveler.burpauditai.util.TrafficCompactor;
 import com.intertraveler.burpauditai.util.WorkflowLogger;
+import com.intertraveler.respcheck.ScanResult;
 
 import java.io.IOException;
 import java.time.Instant;
@@ -37,6 +39,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.UUID;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 
 /**
  * 流量分析编排器：技能驱动的两阶段调用。
@@ -61,6 +64,10 @@ import java.util.function.Supplier;
  *       避免"硬塞信息给模型"导致的 token 浪费与决策权丢失；
  *   降级链：阶段 1 JSON 解析失败 → 全量启用所有候选技能；阶段 2 失败 → 用阶段 1
  *       的 analysis 兜底（若有），否则整体失败；
+ *   内部规则集提示：分析开始前先用本地规则引擎（RespCheck）扫一遍报文，命中的规则
+ *       描述（id + description + tags）作为提示追加到 user 段——阶段 1 与阶段 2 都带；
+ *       扫描只给提示、不产出 finding，扫描失败也不影响分析主流程
+ *       （见 {@link #scanInternalRuleHits}）；
  *   守护线程：Burp 退出时不会因本插件的线程被阻塞而无法退出。
  */
 public final class TrafficAnalyzer {
@@ -118,6 +125,9 @@ public final class TrafficAnalyzer {
     private final java.util.function.BiFunction<HttpRequest, HttpResponse,
             List<Tool>> toolFactory;
 
+    /** 内部规则集扫描器：命中的规则描述会作为提示词追加到 user 段。 */
+    private final RespCheckScanner respCheckScanner;
+
     /**
      * @param api               Burp API 门面（仅用于日志输出）。
      * @param aiClient          AI 客户端实现。
@@ -168,6 +178,7 @@ public final class TrafficAnalyzer {
         this.skillStateStore = skillStateStore;
         this.skillLoader = skillLoader;
         this.toolFactory = toolFactory;
+        this.respCheckScanner = new RespCheckScanner();
         // 单线程串行执行 AI 分析；队列有界（256）——被动流量洪峰等极端场景下
         // 拒绝新任务而不是无限堆积 request/response 引用造成 OOM（见 analyzeAsync 的拒绝处理）。
         // 线程命名带递增序号（与 PassiveAnalysisExecutor 的 burp-audit-ai-passive-N 风格一致），
@@ -253,6 +264,10 @@ public final class TrafficAnalyzer {
         // pinnedSkills ⊆ enabledSkills（自动激活隐含启用）。
         List<Skill> pinnedSkills = resolvePinnedSkills();
 
+        // 内部规则集（RespCheck）扫描：命中的规则描述拼进 user 段，给模型一个
+        // "这里可能有线索"的提示。规则加载与编译由 SDK 负责。
+        String respCheckHint = scanInternalRuleHits(request, response);
+
         info("开始分析：" + method + " " + url);
 
         AnalysisResult result;
@@ -272,11 +287,11 @@ public final class TrafficAnalyzer {
             if (enabledSkills.isEmpty()) {
                 debug("无 skill 启用 → 直接 phase 2（系统提示词里只含「重放」工具说明）");
                 phase2 = analyzeWithTools(List.of(), task, request, response,
-                        analysisId, start, method, url, statusCode);
+                        analysisId, start, method, url, statusCode, respCheckHint);
             } else {
                 debug("有 " + enabledSkills.size() + " 个 skill 启用 → phase 1 让模型选 skill + phase 2 工具增强");
                 phase2 = analyzeWithSkillSelectionAndTools(enabledSkills, pinnedSkills, task, request, response,
-                        analysisId, start, method, url, statusCode);
+                        analysisId, start, method, url, statusCode, respCheckHint);
             }
             result = phase2.result();
             forcedWrapUp = phase2.forcedWrapUp();
@@ -337,15 +352,19 @@ public final class TrafficAnalyzer {
      */
     private Phase2Outcome analyzeWithTools(List<Skill> enabledSkills, AnalysisTask task,
                                             HttpRequest request, HttpResponse response,
-                                            String analysisId, long start, String method, String url, int statusCode)
+                                            String analysisId, long start, String method, String url, int statusCode,
+                                            String respCheckHint)
             throws AiException {
         // 关键入口日志——确保用户能在 Output 看到 phase 2 工具增强确实启动了
         debug("analyzeWithTools 进入：选中 skill 数=" + enabledSkills.size()
                 + "（" + summarizeEnabled(enabledSkills) + "），url=" + method + " " + url);
-        // 在调用 orchestrator 之前预渲染"基础 user 段 + skill userContext 模板替换"。
+        // 在调用 orchestrator 之前预渲染"基础 user 段 + 内部规则提示 + skill userContext 模板替换"。
         // 通过 supplier 注入给 ToolLoopOrchestrator：保证多报文协同这类"行为注入型"技能
         // 的 userContext 仍然能影响工具循环的初始 user 段（与原两阶段路径行为一致）。
-        final String baseUser = promptBuilder.buildUserPrompt(request, response);
+        //
+        // 内部规则提示夹在报文与技能上下文之间：它描述的是"这份报文命中了哪些内部规则"，
+        // 紧贴报文更符合模型的阅读顺序。
+        final String baseUser = promptBuilder.buildUserPrompt(request, response) + respCheckHint;
         final String userWithSkillContext = buildUserPromptWithSkills(baseUser, enabledSkills, request);
         // 通过工具工厂按当前请求创建一组 Tool；转成 Map<String, Tool> 让 orchestrator
         // 内部按 name O(1) 路由
@@ -409,7 +428,8 @@ public final class TrafficAnalyzer {
                                                              List<Skill> pinnedSkills,
                                                              AnalysisTask task,
                                                              HttpRequest request, HttpResponse response,
-                                                             String analysisId, long start, String method, String url, int statusCode)
+                                                             String analysisId, long start, String method, String url, int statusCode,
+                                                             String respCheckHint)
             throws AiException {
         // pinned id 集合：用于短路 A 判断 / PromptBuilder 拼【必选技能】目录 / phase 2 去重
         Set<String> pinnedIdSet = new HashSet<>();
@@ -438,7 +458,7 @@ public final class TrafficAnalyzer {
             debug("phase 1 候选为空（所有启用都是自动激活）→ 跳过 phase 1，"
                     + "直接进入 phase 2 注入 " + pinnedSkills.size() + " 个自动激活技能 + 重放能力");
             return analyzeWithTools(pinnedSkills, task, request, response,
-                    analysisId, start, method, url, statusCode);
+                    analysisId, start, method, url, statusCode, respCheckHint);
         }
 
         // 阶段 2 选中 = 模型在 phase 1 选的 + 自动激活的。
@@ -452,7 +472,9 @@ public final class TrafficAnalyzer {
         //               选择指令 + 必选说明 + 输出格式。
         // pinned prompt 内容不拼——避免 phase 1 没 tool_calls 时模型被"何时调工具"指令误导。
         String phase1System = promptBuilder.buildSystemPromptForSkillSelection(regularCandidates, pinnedSkills);
-        String phase1User = promptBuilder.buildUserPrompt(request, response);
+        // 内部规则命中提示同样进 phase 1：命中项往往直接指向某个漏洞方向（如 Shiro 反序列化），
+        // 让模型在"选技能"这一步就能把对应技能选上，而不是等到 phase 2 才发现方向不对。
+        String phase1User = promptBuilder.buildUserPrompt(request, response) + respCheckHint;
 
         // —— 阶段 1 提示词级 DEBUG：只打"概要信息 + 长度"，不打印完整 system / user 文本 ——
         // 设计动机：阶段 1 单次请求内容动辄 5K+ 字符，每个字段完整打 8K 输出洪流；
@@ -520,7 +542,7 @@ public final class TrafficAnalyzer {
                 debug("phase 1：模型选 0 个 skill 但有 " + pinnedSkills.size()
                         + " 个必选技能 → 不直接收尾，强制进入 phase 2 用 pinned + 重放能力");
                 return analyzeWithTools(pinnedSkills, task, request, response,
-                        analysisId, start, method, url, statusCode);
+                        analysisId, start, method, url, statusCode, respCheckHint);
             }
             debug("phase 1：模型选择 0 个 skill 且给了 analysis → 跳过 phase 2，直接收尾（注意：phase 1 不暴露重放工具，所以这里没有重放机会）");
             AnalysisResponseParser.ExtractedFindings extracted =
@@ -555,7 +577,7 @@ public final class TrafficAnalyzer {
                 + "）+ 自动激活 " + pinnedSkills.size() + " 个"
                 + " → 进入 phase 2 工具增强分析（合计 " + phase2Selection.size() + " 个）");
         return analyzeWithTools(phase2Selection, task, request, response,
-                analysisId, start, method, url, statusCode);
+                analysisId, start, method, url, statusCode, respCheckHint);
     }
 
     /**
@@ -575,6 +597,33 @@ public final class TrafficAnalyzer {
             debug("阶段 1 未返回有效选择（active_skill_ids=[] + analysis 空），按'模型没结论'收尾");
         }
         return attempt;
+    }
+
+    /**
+     * 跑一遍内部规则集（RespCheck），返回可直接追加到 user 段的提示段文本。
+     *
+     * 定位：这是"给模型一个提示"，不是"给模型一个结论"——规则集只负责把
+     * "这份报文命中了哪些内部规则"摆到模型面前，漏洞是否成立仍由模型结合报文
+     * 判断，findings 的产出链路完全不变；命中结果不会直接落进问题库
+     * （避免把指纹类规则当成漏洞记账）。
+     *
+     * @return 提示段文本；无命中 / 扫描失败时都是空串。
+     */
+    private String scanInternalRuleHits(HttpRequest request, HttpResponse response) {
+        ScanResult result = respCheckScanner.scan(request, response);
+        // SDK 的 Finding 与本包的 Finding 同名，这里必须写全限定名。
+        List<com.intertraveler.respcheck.Finding> hits = result.getFindings();
+        if (hits.isEmpty()) {
+            if (!result.getErrors().isEmpty()) {
+                debug("内部规则扫描无可用命中（已跳过，不影响本次分析）：" + result.getErrors().stream()
+                        .map(e -> "[" + e.getStage() + "] " + e.getSource() + ": " + e.getMessage())
+                        .collect(Collectors.joining("；")));
+            }
+            return "";
+        }
+        debug("内部规则扫描命中 " + hits.size() + " 条："
+                + hits.stream().map(h -> h.getId()).collect(Collectors.joining(", ", "[", "]")));
+        return promptBuilder.buildRespCheckHint(hits);
     }
 
     /**

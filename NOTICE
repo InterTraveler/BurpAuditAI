@@ -18,6 +18,50 @@ Licensed under the Apache License, Version 2.0.
 Bundled into the fat JAR by maven-shade-plugin.
 Homepage: https://github.com/google/gson
 ────────────────────────────────────────────────────────────────────────────
+RespCheck (com.github.InterTraveler:RespCheck)
+Copyright (c) 2026 InterTraveler.
+Licensed under the MIT License.
+Internal HTTP message rule engine: scans request/response locally with
+YAML-declared regular-expression rules and returns the hits, which are
+injected into the model prompt as hints.
+Bundled into the fat JAR by maven-shade-plugin (including its rules/*.yaml).
+Homepage: https://github.com/InterTraveler/RespCheck
+
+MIT License (full text, applies to RespCheck)
+
+Copyright (c) 2026 InterTraveler
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+────────────────────────────────────────────────────────────────────────────
+Jackson (com.fasterxml.jackson.core:jackson-core / jackson-databind /
+         jackson-annotations, com.fasterxml.jackson.dataformat:jackson-dataformat-yaml)
+Copyright (c) FasterXML, LLC.
+Licensed under the Apache License, Version 2.0.
+Required by RespCheck (JSON + YAML parsing); bundled into the fat JAR.
+Homepage: https://github.com/FasterXML/jackson
+────────────────────────────────────────────────────────────────────────────
+SnakeYAML (org.yaml:snakeyaml)
+Copyright (c) The SnakeYAML Authors.
+Licensed under the Apache License, Version 2.0.
+Required by Jackson's YAML data format; bundled into the fat JAR.
+Homepage: https://bitbucket.org/snakeyaml/snakeyaml
+────────────────────────────────────────────────────────────────────────────
 JUnit 5 (org.junit.jupiter:junit-jupiter)
 Copyright (c) JUnit Team and contributors.
 Licensed under the Eclipse Public License 2.0.

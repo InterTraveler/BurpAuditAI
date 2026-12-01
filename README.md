@@ -41,6 +41,10 @@
 - **Pluggable skills.** Add or tune a detection lens (SQLi, XSS, SSRF, JWT
   …) by dropping a `SKILL.md` file in `src/main/resources/skills/<id>/`. No code
   changes, no recompile beyond `mvn package`.
+- **Internal rule set as a hint layer.** Before every analysis a local rule
+  engine ([RespCheck](#internal-rule-set-respcheck)) scans the request/response
+  and injects every hit into the prompt — for the cold fingerprints a model
+  tends to forget (Shiro `rememberMe`, Log4j JNDI, framework banners …).
 - **Any OpenAI-compatible endpoint.** Remote (DeepSeek, OpenAI, Qwen,
   DashScope) **or** local (Ollama, LM Studio, llama.cpp, vLLM). Configure
   Base URL / optional API Key / model in **Settings**.
@@ -62,13 +66,14 @@
 3. [Screenshots](#screenshots)
 4. [Architecture](#architecture)
 5. [SKILLS System](#skills-system)
-6. [Requirements & Tech Stack](#requirements--tech-stack)
-7. [Build](#build)
-8. [Project Layout](#project-layout)
-9. [FAQ & Troubleshooting](#faq--troubleshooting)
-10. [Contributing](#contributing)
-11. [Security](#security)
-12. [License](#license)
+6. [Internal Rule Set (RespCheck)](#internal-rule-set-respcheck)
+7. [Requirements & Tech Stack](#requirements--tech-stack)
+8. [Build](#build)
+9. [Project Layout](#project-layout)
+10. [FAQ & Troubleshooting](#faq--troubleshooting)
+11. [Contributing](#contributing)
+12. [Security](#security)
+13. [License](#license)
 
 ---
 
@@ -241,6 +246,9 @@ src/main/java/com/auditai/burp/
 │   ├── PassiveAnalyzer.java         single-message analysis + callback
 │   ├── RequestFingerprint.java     fingerprint builder
 │   └── UrlRegexFilter.java         URL wildcard filter
+│
+├── rules/                       Internal rule set (RespCheck)
+│   └── RespCheckScanner.java      message → raw HTTP text → local rule scan
 │
 ├── skills/                       SKILLS system
 │   ├── Skill.java                   immutable skill model
@@ -568,6 +576,44 @@ By submitting a skill via PR, you agree to release it under Apache-2.0.
 
 ---
 
+<a id="internal-rule-set-respcheck"></a>
+
+## Internal Rule Set (RespCheck)
+
+**What it does.** Before a request/response pair reaches the model, **RespCheck**
+(`com.github.InterTraveler:RespCheck`) scans it locally, and every hit becomes a
+short hint appended to the user turn:
+
+```
+【内部规则扫描命中】
+1. [RC-JVM-SHIRO-REMEMBERME] rememberMe=deleteMe 响应头，Shiro 存在性指纹…（命中位置：response.headers；标签：cve:CVE-2016-4437, cwe:CWE-502）
+```
+
+**Why.** Cold combinations — a framework banner plus a specific CVE, an obscure
+default secret — are exactly the cases a model tends to overlook. The rule set
+pins those clues down; the model still decides whether the message is vulnerable.
+
+**Boundaries (deliberate).**
+
+- The hits are a **hint, not a verdict** — they never become findings on their
+  own, the findings pipeline is unchanged.
+- The scan is **local**: pure regex + YAML rules, no network call.
+- The scan sees the **unredacted** message. `Cookie` / `Authorization` are
+  masked for the *model*, but masking them would hide exactly the fingerprints
+  (`rememberMe=…`) the rules look for.
+- A broken scan never breaks an analysis — it degrades to "no hint" and is logged.
+- The rule set is loaded **once** per Burp session and reused for every message.
+
+The hint is injected in **both** stages (skill selection and final analysis),
+and the scan always runs — there is no switch.
+
+**Build.** RespCheck is not on Maven Central; the build resolves it from
+**JitPack** as `com.github.InterTraveler:RespCheck` (groupId and artifactId are
+case-sensitive and must match the GitHub repository name exactly), so
+`mvn clean package` works as long as JitPack is reachable.
+
+---
+
 <a id="requirements--tech-stack"></a>
 
 ## Requirements & Tech Stack
@@ -587,6 +633,7 @@ By submitting a skill via PR, you agree to release it under Apache-2.0.
 - **Extension API:** PortSwigger Montoya API 2026.7 (`provided` scope)
 - **HTTP client:** `java.net.http.HttpClient` (JDK 11+ standard library)
 - **JSON:** Gson 2.10.1 (shaded into the fat JAR)
+- **Rule engine:** RespCheck 0.1.x (+ Jackson 2.23 / SnakeYAML 2.5, shaded into the fat JAR)
 - **Tests:** JUnit 5.10.2
 
 ---
@@ -837,6 +884,10 @@ Copyright 2024-2026 BurpAuditAI Contributors
 - **可插拔的技能文件。** 新增 / 修改一项检测视角（SQLi、XSS、SSRF、JWT…），
   只需要在 `src/main/resources/skills/<id>/` 下新增一份 `SKILL.md` 文件（YAML
   frontmatter + Markdown 正文），无需改 Java 代码。
+- **内部规则集作为提示层。** 每次分析前，先用本地规则引擎
+  （[RespCheck](#内部规则集respcheck)）扫一遍报文，把命中的规则作为提示注入
+  提示词——补上模型自身知识里最容易漏掉的冷门特征（Shiro `rememberMe`、
+  Log4j JNDI、各类框架指纹）。
 - **任意 OpenAI 兼容端点。** 远程服务（DeepSeek、OpenAI、Qwen、DashScope）
   **或** 本地服务（Ollama、LM Studio、llama.cpp、vLLM）——在 **设置页**
   配置 Base URL、可选 API Key、模型名即可。
@@ -855,13 +906,14 @@ Copyright 2024-2026 BurpAuditAI Contributors
 3. [截图](#截图)
 4. [架构](#架构)
 5. [技能系统](#技能系统)
-6. [环境要求与技术栈](#环境要求与技术栈)
-7. [构建](#构建)
-8. [项目结构](#项目结构)
-9. [常见问题与排错](#常见问题与排错)
-10. [贡献](#贡献)
-11. [安全](#安全-1)
-12. [协议](#协议)
+6. [内部规则集（RespCheck）](#内部规则集respcheck)
+7. [环境要求与技术栈](#环境要求与技术栈)
+8. [构建](#构建)
+9. [项目结构](#项目结构)
+10. [常见问题与排错](#常见问题与排错)
+11. [贡献](#贡献)
+12. [安全](#安全-1)
+13. [协议](#协议)
 
 ---
 
@@ -1032,6 +1084,9 @@ src/main/java/com/auditai/burp/
 │   ├── PassiveAnalyzer.java         单条分析 + 回调
 │   ├── RequestFingerprint.java     报文指纹生成
 │   └── UrlRegexFilter.java         URL 通配符筛选
+│
+├── rules/                       内部规则集（RespCheck）
+│   └── RespCheckScanner.java      报文 → 原始 HTTP 文本 → 本地规则扫描
 │
 ├── skills/                       技能系统
 │   ├── Skill.java                   不可变技能数据模型
@@ -1312,6 +1367,42 @@ Apache-2.0 发布。
 
 ---
 
+<a id="内部规则集respcheck"></a>
+
+## 内部规则集（RespCheck）
+
+**做什么。** 在把"请求 + 响应"交给模型之前，先用 **RespCheck**
+（`com.github.InterTraveler:RespCheck`）本地扫一遍，每条命中都会变成一小段提示
+追加到 user 段：
+
+```
+【内部规则扫描命中】
+1. [RC-JVM-SHIRO-REMEMBERME] rememberMe=deleteMe 响应头，Shiro 存在性指纹…（命中位置：response.headers；标签：cve:CVE-2016-4437, cwe:CWE-502）
+```
+
+**为什么。** 模型只会用它训练语料里见过的东西——"框架指纹 + 特定 CVE"这类冷门组合
+恰恰是它最容易想不起来的场景。规则集负责把线索钉死，漏洞是否成立仍然由模型结合
+报文判断。
+
+**边界（有意为之）。**
+
+- 命中只是**提示，不是结论**：不会直接变成"问题"库里的条目，findings 产出链路
+  完全不变，仍由模型给出；
+- 扫描**完全本地**：纯正则 + YAML 规则，不产生任何网络请求；
+- 扫描用的是**未脱敏**报文：发给模型时 `Cookie` / `Authorization` 会打码，
+  但打码后恰好会把规则要找的特征（`rememberMe=…`）一起抹掉；
+- 扫描挂掉**不会拖垮分析**：规则加载失败、SDK 异常一律降级为"没有提示"并写日志；
+- 规则集**只加载一次**：每个 Burp 会话读一次 YAML、编译一次正则，之后每次扫描只做匹配。
+
+提示会同时注入 **phase 1（技能选择）** 与 **phase 2（最终分析）**：前者让模型选对技能，
+后者让模型顺着线索深挖。扫描恒定启用——插件不提供开关。
+
+**构建。** RespCheck 没有发布到 Maven Central，构建通过 **JitPack** 解析，坐标是
+`com.github.InterTraveler:RespCheck`（groupId 与 artifactId 大小写敏感，必须与 GitHub
+仓库名完全一致）。只要能访问 JitPack，`mvn clean package` 就能直接构建成功。
+
+---
+
 <a id="环境要求与技术栈"></a>
 
 ## 环境要求与技术栈
@@ -1331,6 +1422,7 @@ Apache-2.0 发布。
 - **扩展 API**：PortSwigger Montoya API 2026.7（`provided` 作用域）
 - **HTTP 客户端**：`java.net.http.HttpClient`（JDK 11+ 标准库）
 - **JSON**：Gson 2.10.1（shade 合并进 fat JAR）
+- **规则引擎**：RespCheck 0.1.x（连带 Jackson 2.23 / SnakeYAML 2.5 一并 shade 进 fat JAR）
 - **测试**：JUnit 5.10.2
 
 ---

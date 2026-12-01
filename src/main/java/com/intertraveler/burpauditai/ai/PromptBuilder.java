@@ -5,8 +5,10 @@ import burp.api.montoya.http.message.requests.HttpRequest;
 import burp.api.montoya.http.message.responses.HttpResponse;
 import com.intertraveler.burpauditai.skills.Skill;
 import com.intertraveler.burpauditai.tools.replay.ReplayResult;
+import com.intertraveler.burpauditai.util.HttpRequestLine;
 import com.intertraveler.burpauditai.util.TextUtil;
 import com.intertraveler.burpauditai.util.TrafficCompactor;
+import com.intertraveler.respcheck.Finding;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -34,6 +36,8 @@ import java.util.function.Supplier;
  *       拼到 system / user 段。模型可决定不使用任何技能（直接给 analysis），跳过阶段 2。
  *   用户提示词包含：请求行、请求头（敏感字段脱敏）、请求体（截断）、
  *       响应状态、响应头、响应体（截断）——控制在模型单次可处理的长度内；
+ *       内部规则集（RespCheck）命中时，还会追加一段"命中提示"（见
+ *       {@link #buildRespCheckHint}），把模型自身知识容易漏掉的冷门特征摆到它面前；
  *   2026.7 中 {@code HttpRequest.body()} / {@code HttpResponse.body()} 返回
  *       {@code ByteArray}（字节容器），通过 {@code getBytes()} 取原始字节。
  */
@@ -74,6 +78,13 @@ public final class PromptBuilder {
      */
     private static final String TOOL_USAGE_RESOURCE_ZH = "/prompts/tool-usage_zh.txt";
     private static final String TOOL_USAGE_RESOURCE_EN = "/prompts/tool-usage_en.txt";
+
+    /**
+     * 内部规则集（RespCheck）提示段的 classpath 资源（中英各一份）：内容是提示段抬头，
+     * 每条命中的明细行由 {@link #buildRespCheckHint} 在运行时按当前语言拼装。
+     */
+    private static final String RESPCHECK_HINT_RESOURCE_ZH = "/prompts/respcheck-hint_zh.txt";
+    private static final String RESPCHECK_HINT_RESOURCE_EN = "/prompts/respcheck-hint_en.txt";
 
     /**
      * 工具调用结果回填到 user 段时使用的前缀模板（中英），提示模型"以下是你刚发起
@@ -215,6 +226,17 @@ public final class PromptBuilder {
             TOOL_USAGE_RESOURCE_ZH, TOOL_USAGE_RESOURCE_EN,
             "（tool-usage_zh.txt 资源缺失；重放工具仍可用，但模型可能不主动调用）",
             "（tool-usage_en.txt resource missing; replay tool still works, but the model may not invoke it proactively）");
+
+    /**
+     * 内部规则集提示段抬头（中英成对）。资源缺失时退化为一行提示——与
+     * {@link #TOOL_USAGE_GUIDE} 同一套路，不再单开一组 DEFAULT_ 常量。
+     *
+     * 末尾的换行不能省：抬头后面紧跟逐条命中，缺换行会挤到同一行。
+     */
+    private static final String[] RESPCHECK_HINT_HEADER = loadBothLanguages(
+            RESPCHECK_HINT_RESOURCE_ZH, RESPCHECK_HINT_RESOURCE_EN,
+            "（respcheck-hint_zh.txt 资源缺失；内部规则命中提示仍会附加，但缺少说明抬头）\n",
+            "（respcheck-hint_en.txt resource missing; rule hits are still appended, but without the header）\n");
 
     // ===== 技能目录 / 片段的中英指令文本（PromptBuilder 内部拼装用） =====
     private static final String SKILL_LIST_HEADER_ZH = "\n\n【可选技能】\n";
@@ -784,10 +806,24 @@ sb.append(en ? "[Response]\n" : "[响应]\n")
 
         // —— 请求部分 ——
         sb.append("【HTTP 请求】\n");
-        sb.append(request.method()).append(' ').append(request.url()).append('\n');
+        // 标准请求行（origin-form）：不用 request.url()——它是绝对 URL，
+        // 既不是请求行的写法，又与 Host 头重复表达 authority。详见 HttpRequestLine。
+        sb.append(HttpRequestLine.line(request)).append('\n');
+        boolean hostSeen = false;
         for (HttpHeader header : request.headers()) {
             sb.append(header.name()).append(": ")
               .append(TextUtil.redactHeaderValue(header.name(), header.value())).append('\n');
+            if ("host".equalsIgnoreCase(header.name())) {
+                hostSeen = true;
+            }
+        }
+        // 请求行改用 origin-form 后 authority 不再出现在请求行里。HTTP/2 请求没有
+        // Host 头（用 :authority 伪头），不补回模型就看不到目标主机。
+        if (!hostSeen) {
+            String host = HttpRequestLine.hostHeader(request);
+            if (!host.isEmpty()) {
+                sb.append("Host: ").append(host).append('\n');
+            }
         }
         byte[] requestBody = request.body().getBytes();
         if (requestBody.length > 0) {
@@ -820,6 +856,57 @@ sb.append(en ? "[Response]\n" : "[响应]\n")
         }
 
         return sb.toString();
+    }
+
+    /**
+     * 构建"内部规则扫描命中"提示段：把本地规则集（RespCheck）的命中结果整理成一段
+     * 追加到 user 段的文本。
+     *
+     * 每条命中包含：规则 id（带技术栈关键词，便于模型归类）、规则 description（自然语言
+     * 描述）、命中位置（request.headers 等 SDK 段名）、规则 tags（cve / cwe 等标签）。
+     * 位置与标签合并在同一个括号里，让模型一眼看到"命中在哪个段 + 对应哪些 CVE/CWE"。
+     *
+     * @param hits 规则命中列表；null 或空列表时返回空串（调用方无需判断即可直接拼接）。
+     * @return 提示段文本；无命中时为空串。
+     */
+    public String buildRespCheckHint(List<Finding> hits) {
+        if (hits == null || hits.isEmpty()) {
+            return "";
+        }
+        boolean en = isEnglish();
+        // 前置空行，避免提示段紧贴在报文末尾。
+        StringBuilder sb = new StringBuilder("\n\n").append(RESPCHECK_HINT_HEADER[en ? 1 : 0]);
+        int index = 1;
+        for (Finding hit : hits) {
+            sb.append(index++).append(". [").append(hit.getId()).append("] ").append(hit.getDescription());
+            appendHitDetails(sb, hit, en);
+            sb.append('\n');
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 追加一条命中的补充信息：命中位置 + 规则标签。
+     *
+     * 两段信息放在同一个括号里（中文用"（）"，英文用"()"），用分号隔开。
+     */
+    private static void appendHitDetails(StringBuilder sb, Finding hit, boolean en) {
+        String location = String.join(", ", hit.getTargets());
+        String tags = String.join(", ", hit.getTags());
+        if (location.isEmpty() && tags.isEmpty()) {
+            return;
+        }
+        sb.append(en ? " (" : "（");
+        if (!location.isEmpty()) {
+            sb.append(en ? "hit location: " : "命中位置：").append(location);
+            if (!tags.isEmpty()) {
+                sb.append(en ? "; " : "；");
+            }
+        }
+        if (!tags.isEmpty()) {
+            sb.append(en ? "tags: " : "标签：").append(tags);
+        }
+        sb.append(en ? ")" : "）");
     }
 
     /**
